@@ -73,11 +73,11 @@ Let op: vensters aan de rand van de opgehaalde periode zijn onvolledig zolang er
 ### Ophalen en exporteren
 
 ```bash
-# automatisch: IRAIL_COLLECT_EVERY_MIN=15 in .env -> backend haalt elke 15 min de komende 2 uur op
-docker compose exec backend python -m app.irail collect --hours 3             # 1 ronde, manueel
-docker compose exec backend python -m app.irail export crowding --bucket 30 --out crowding.json
-docker compose exec backend python -m app.irail export movements --station BE.NMBS.008821006 --out antwerpen.json
-docker compose exec backend python -m app.irail collect --dry-run --out test.json  # zonder database
+# automatisch: IRAIL_COLLECT_EVERY_MIN=15 in .env -> de ai-service haalt elke 15 min de komende 2 uur op
+docker compose exec ai python -m app.irail collect --hours 3             # 1 ronde, manueel
+docker compose exec ai python -m app.irail export crowding --bucket 30 --out crowding.json
+docker compose exec ai python -m app.irail export movements --station BE.NMBS.008821006 --out antwerpen.json
+docker compose exec ai python -m app.irail collect --dry-run --out test.json  # zonder database
 ```
 
 | Endpoint | Wat |
