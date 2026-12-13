@@ -44,6 +44,7 @@ services:
       MONGO_APP_USER: ${MONGO_APP_USER}
       MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
       APP_URL: ${APP_URL:-http://localhost:${FRONTEND_PORT:-4200}}   # links in mails + toegelaten origin
+      JWT_SECRET: ${JWT_SECRET:?Zet JWT_SECRET in .env (min. 32 tekens), zie README}   # tekent de sessietokens (JWS)
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -81,6 +82,7 @@ services:
     environment:
       MONGO_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DB}?authSource=${MONGO_DB}
       MONGO_DB: ${MONGO_DB}
+      JWT_SECRET: ${JWT_SECRET:?Zet JWT_SECRET in .env (min. 32 tekens), zie README}   # controleert dezelfde sessietokens
       IRAIL_STATIONS: ${IRAIL_STATIONS:-}
       IRAIL_COLLECT_EVERY_MIN: ${IRAIL_COLLECT_EVERY_MIN:-0}
       IRAIL_USER_AGENT: ${IRAIL_USER_AGENT:-}

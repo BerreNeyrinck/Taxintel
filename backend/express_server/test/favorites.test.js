@@ -41,7 +41,7 @@ before(async () => {
   await db.dropDatabase();
   await ensureAuthIndexes(db);
   await ensureFavoriteIndexes(db);
-  server = createApp({ db, appUrl: 'http://localhost:4200', sendMail: async () => {} }).listen(0);
+  server = createApp({ db, appUrl: 'http://localhost:4200', jwtSecret: 'test-secret-that-is-long-enough-for-hs256!', sendMail: async () => {} }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   url = `http://localhost:${server.address().port}`;
   sam = await register('Sam Peeters', 'sam@example.com');

@@ -73,25 +73,54 @@ MAIL_FROM=
 APP_URL=
 ```
 
-Zonder `SMTP_HOST` werkt alles behalve het versturen van mails. Alle code staat in `backend/express_server/auth/`:
+Zonder `SMTP_HOST` werkt alles behalve het versturen van mails.
+
+### Sessietokens (JWT_SECRET, verplicht)
+
+Sessies zijn getekende JWT's (JWS, HS256). Zonder sleutel starten de backend en `docker compose` niet. Zet in `.env`
+een willekeurige waarde van minstens 32 tekens, en deel die nooit (wie hem kent, kan zich als elke chauffeur aanmelden):
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+```env
+JWT_SECRET=<plak hier de uitvoer>
+```
+
+De Express-backend en de FastAPI-service gebruiken dezelfde sleutel. Een nieuwe sleutel meldt iedereen af.
+
+Alle code staat in `backend/express_server/auth/` (FastAPI: `backend/app/auth.py`):
 
 | Wat | Hoe |
 |---|---|
-| Wachtwoorden | scrypt met salt, 12 tot 128 tekens |
-| Sessie | HttpOnly + SameSite=Strict cookie, 12 uur; afmelden of een reset beëindigt de sessie ook op de server |
+| Wachtwoorden | Argon2id (19 MiB, 2 passes, OWASP), 12 tot 128 tekens. Oudere scrypt-hashes werken nog en worden bij de volgende aanmelding automatisch omgezet |
+| Sessie | Getekende JWT (HS256, `iss`/`aud`/`exp`, enkel ids, geen persoonsgegevens) in een HttpOnly + SameSite=Strict cookie, 12 uur. De sessie staat ook in MongoDB, dus afmelden of een reset maakt de token meteen ongeldig |
+| Token controleren | Enkel HS256 (nooit `alg: none`), handtekening, issuer, audience en vervaldatum; daarna moet de sessie nog bestaan |
+| HTTP | Security headers via helmet (CSP `default-src 'none'`, `X-Frame-Options: DENY`, nosniff, no-referrer), max. 20 kB per request |
 | Resetlink | 30 minuten geldig, werkt één keer; daarna is de chauffeur overal afgemeld |
 | Tokens | in de database staat enkel de hash |
 | Raden van wachtwoorden | max. 10 foute pogingen per account en 50 per IP per kwartier |
 | Bestaat dit account? | aanmelden en "wachtwoord vergeten" verraden het niet; registreren wel ("heeft al een account"), daarom max. 20 pogingen per IP per uur |
 
 Een nieuwe route beveiligen: `app.get('/api/...', requireDriver, ...)` in `app.js`, de chauffeur staat dan in `req.driver`.
-**Nog niet beveiligd:** de FastAPI-service (`/ai/...`, poort 8001).
 
-Tests (met een lege wegwerp-MongoDB):
+De FastAPI-service (`/ai/...`, poort 8001) vraagt nu ook een aangemelde chauffeur, behalve `/health`. In de app gaat dat
+vanzelf via de cookie. In `/docs` of met curl: meld je aan in de app, kopieer de waarde van de `taxintel`-cookie
+(DevTools → Application → Cookies) en gebruik ze als `Authorization: Bearer <token>` (knop *Authorize* in `/docs`).
+
+## Tests
+
+| Deel | Commando | Wat |
+|---|---|---|
+| Express-backend | `cd backend/express_server && npm install && npm test` | aanmelden, registreren, reset, JWT (vervalst, verlopen, `alg: none`, ander algoritme), Argon2id + upgrade van scrypt, CSRF, rate limits, security headers, favorieten |
+| FastAPI | `cd backend && pip install -r requirements.txt -r requirements-dev.txt && python -m pytest` | token-controle op `/irail` en `/hotspots`, Node-token geldig in Python, tijdparser, iRail-omzetting, hotspot-model |
+| Frontend | `cd frontend && npm test` | aanmelden, account, sessie-afloop (ook voor `/ai`), foutmeldingen, kaart- en tijd-hulpfuncties |
+
+De Express-tests hebben een lege wegwerp-MongoDB nodig:
 
 ```bash
 docker run --rm -d --name taxintel-test-mongo -p 127.0.0.1:27018:27017 mongo:8.0
-cd backend/express_server && npm install && npm test
 ```
 
 ## Treindata (iRail) - drukte rond stations

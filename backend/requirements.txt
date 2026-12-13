@@ -14,3 +14,6 @@ h3==4.1.2
 
 # Tijdzones (Europe/Brussels) in de slim-image
 tzdata==2025.2
+
+# Aanmelding: controle van de JWS-sessietoken van de Express-backend
+PyJWT==2.15.1

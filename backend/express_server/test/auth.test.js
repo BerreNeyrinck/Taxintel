@@ -11,6 +11,7 @@ const APP_URL = 'http://localhost:4200';
 const EMAIL = 'sam@example.com';
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'a brand new password';
+const JWT_SECRET = 'test-secret-that-is-long-enough-for-hs256!';
 
 const client = new MongoClient(process.env.TEST_MONGO_URL ?? 'mongodb://localhost:27018', {
   serverSelectionTimeoutMS: 3000,
@@ -32,7 +33,7 @@ after(async () => {
 async function start(options = {}) {
   server?.close();
   mails = [];
-  const app = createApp({ db, appUrl: APP_URL, sendMail: async (mail) => void mails.push(mail), ...options });
+  const app = createApp({ db, appUrl: APP_URL, jwtSecret: JWT_SECRET, sendMail: async (mail) => void mails.push(mail), ...options });
   server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   url = `http://localhost:${server.address().port}`;
@@ -97,7 +98,8 @@ test('gives the same answer for a wrong password, an unknown account and an acco
 
 test('rejects query operators and other odd input', async () => {
   assert.equal((await login({ $ne: null }, { $ne: null })).status, 401);
-  assert.equal((await login('x'.repeat(50_000))).status, 401);
+  assert.equal((await login('x'.repeat(5_000))).status, 401); // too long to hash: refused without hashing
+  assert.equal((await login('x'.repeat(50_000))).status, 413); // bodies over 20 kB are not even parsed
   assert.equal((await post('/api/auth/reset-password', { token: { $ne: null }, password: NEW_PASSWORD })).status, 400);
   assert.equal((await fetch(`${url}/api/auth/login`, { method: 'POST' })).status, 401);
 });
@@ -140,7 +142,7 @@ test('registering stores the account with a hashed password and signs in', async
   const { _id, createdAt, passwordHash: stored, ...rest } = await db.collection('drivers').findOne({ email: 'an@example.com' });
   assert.deepEqual(rest, { email: 'an@example.com', displayName: 'An De Smet' }); // nothing else from the request
   assert.ok(createdAt instanceof Date);
-  assert.match(stored, /^scrypt\$/);
+  assert.match(stored, /^\$argon2id\$/);
   assert.equal((await login(PASSWORD, 'an@example.com')).status, 200);
 });
 

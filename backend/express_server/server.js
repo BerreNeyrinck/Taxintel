@@ -9,7 +9,14 @@ const PORT = Number(process.env.BACKEND_PORT ?? 8000);
 // Where drivers open the app. Used for the links in mails, so never take this from the request.
 const APP_URL = process.env.APP_URL ?? `http://localhost:${process.env.FRONTEND_PORT ?? 4200}`;
 
-const app = createApp({ db, sendMail: createMailer(process.env), appUrl: APP_URL });
+let app;
+try {
+  app = createApp({ db, sendMail: createMailer(process.env), appUrl: APP_URL, jwtSecret: process.env.JWT_SECRET });
+} catch (err) {
+  console.error(err.message);
+  await client.close();
+  process.exit(1);
+}
 
 async function seedEvents() {
   if (!fs.existsSync('/seed-events.json')) return;
