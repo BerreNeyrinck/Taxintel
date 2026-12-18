@@ -12,4 +12,8 @@ const MESSAGES: Record<string, TranslationKey> = {
 };
 
 /** Translation key for an error of /api/auth. */
-export const authError = (error: HttpErrorResponse): TranslationKey => MESSAGES[error.error?.error] ?? 'auth.error.other';
+export const authError = (error: HttpErrorResponse): TranslationKey => {
+  const code = error.error?.error;
+  // Own keys only: a code such as "__proto__" or "toString" must not reach Object.prototype.
+  return typeof code === 'string' && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : 'auth.error.other';
+};

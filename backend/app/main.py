@@ -5,11 +5,12 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import hotspots, irail
+from app.auth import jwt_secret, require_driver
 from app.db import get_db
 from app.irail.collector import collect
 
@@ -30,6 +31,8 @@ async def irail_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if jwt_secret() is None:
+        log.warning("JWT_SECRET ontbreekt of is te kort: /irail en /hotspots antwoorden met 503")
     task = asyncio.create_task(irail_loop()) if IRAIL_EVERY_MIN > 0 else None
     yield
     if task:
@@ -43,8 +46,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(irail.router)
-app.include_router(hotspots.router)
+# Alles behalve /health vraagt een aangemelde chauffeur (zie app/auth.py).
+app.include_router(irail.router, dependencies=[Depends(require_driver)])
+app.include_router(hotspots.router, dependencies=[Depends(require_driver)])
 
 
 @app.get("/health")

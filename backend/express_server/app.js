@@ -1,14 +1,24 @@
 import express from 'express';
+import helmet from 'helmet';
 import { createAuth } from './auth/auth.js';
 import { createFavorites } from './favorites/favorites.js';
 
 /** The Express app, without database connection or port, so the tests can run it too. */
-export function createApp({ db, sendMail, appUrl }) {
+export function createApp({ db, sendMail, appUrl, jwtSecret }) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json());
+  // Security headers (nosniff, frame-ancestors 'none', no referrer, ...). The API only answers JSON,
+  // so the strictest content security policy is fine.
+  app.use(
+    helmet({
+      contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+      crossOriginResourcePolicy: { policy: 'same-origin' },
+      frameguard: { action: 'deny' },
+    }),
+  );
+  app.use(express.json({ limit: '20kb' })); // the largest real body is a saved route
 
-  const { router: authRouter, sameOrigin, requireDriver } = createAuth({ db, sendMail, appUrl });
+  const { router: authRouter, sameOrigin, requireDriver } = createAuth({ db, sendMail, appUrl, jwtSecret });
   app.use('/api', sameOrigin);
   app.use('/api/auth', authRouter);
   app.use('/api/favorites', requireDriver, createFavorites(db));

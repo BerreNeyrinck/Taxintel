@@ -2,13 +2,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { mailTexts } from './mails.js';
-import { hashPassword, isValidPassword, verifyPassword } from './passwords.js';
+import { hashPassword, isValidPassword, needsRehash, verifyPassword } from './passwords.js';
+import { signSession, signingKey, verifySession } from './tokens.js';
 
 const MINUTE = 60_000;
 const SESSION_MS = 12 * 60 * MINUTE; // one long shift
 const RESET_MINUTES = 30;
 
-// Only the hash of a token is stored: someone who can read the database cannot use it.
+// Only the hash of a token (or of a session id) is stored: someone who can read the database cannot use it.
 const newToken = () => randomBytes(32).toString('base64url');
 const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 
@@ -42,7 +43,8 @@ export async function createResetLink(db, driverId, appUrl) {
   return `${new URL(appUrl).origin}/reset-password#token=${token}`;
 }
 
-export function createAuth({ db, sendMail, appUrl }) {
+export function createAuth({ db, sendMail, appUrl, jwtSecret }) {
+  const key = signingKey(jwtSecret);
   const drivers = db.collection('drivers');
   const sessions = db.collection('sessions');
   const passwordResets = db.collection('passwordResets');
@@ -52,15 +54,24 @@ export function createAuth({ db, sendMail, appUrl }) {
   const cookieName = secure ? '__Host-taxintel' : 'taxintel';
   const cookie = { httpOnly: true, sameSite: 'strict', secure, path: '/' };
 
-  const sessionId = (req) => {
-    const pair = (req.headers.cookie ?? '').split('; ').find((c) => c.startsWith(`${cookieName}=`));
-    return pair ? hashToken(pair.slice(cookieName.length + 1)) : null;
+  const cookieToken = (req) => {
+    const pair = (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${cookieName}=`));
+    return pair ? pair.slice(cookieName.length + 1) : null;
   };
 
+  /** Database id and driver of the session in a validly signed token, or null. */
+  async function sessionClaims(req) {
+    const claims = await verifySession(key, cookieToken(req));
+    return claims && { _id: hashToken(claims.jti), driverId: claims.sub };
+  }
+  const sessionId = async (req) => (await sessionClaims(req))?._id ?? null;
+
   async function currentDriver(req) {
-    const _id = sessionId(req);
-    const session = _id && (await sessions.findOne({ _id, expiresAt: { $gt: new Date() } }));
-    return session ? drivers.findOne({ _id: session.driverId }) : null;
+    const claims = await sessionClaims(req);
+    const session = claims && (await sessions.findOne({ _id: claims._id, expiresAt: { $gt: new Date() } }));
+    // The session row decides who is signed in; the token must agree with it.
+    if (!session || String(session.driverId) !== claims.driverId) return null;
+    return drivers.findOne({ _id: session.driverId });
   }
 
   const publicDriver = (driver) => driver && { email: driver.email, displayName: driver.displayName };
@@ -95,15 +106,13 @@ export function createAuth({ db, sendMail, appUrl }) {
   const loginPerEmail = limiter(15, 10, { ...byEmail, ...failedOnly });
 
   async function startSession(req, res, driver) {
-    const token = newToken();
+    const jti = newToken();
     const now = Date.now();
-    await sessions.deleteOne({ _id: sessionId(req) });
-    await sessions.insertOne({
-      _id: hashToken(token),
-      driverId: driver._id,
-      createdAt: new Date(now),
-      expiresAt: new Date(now + SESSION_MS),
-    });
+    const expiresAt = new Date(now + SESSION_MS);
+    const old = await sessionId(req);
+    if (old) await sessions.deleteOne({ _id: old });
+    await sessions.insertOne({ _id: hashToken(jti), driverId: driver._id, createdAt: new Date(now), expiresAt });
+    const token = await signSession(key, { sessionId: jti, driverId: driver._id, expiresAt });
     res.cookie(cookieName, token, { ...cookie, maxAge: SESSION_MS });
     res.json({ driver: publicDriver(driver) });
   }
@@ -122,6 +131,13 @@ export function createAuth({ db, sendMail, appUrl }) {
     const driver = await drivers.findOne({ email: cleanEmail(req.body?.email) });
     if (!(await verifyPassword(req.body?.password, driver?.passwordHash))) {
       return res.status(401).json({ error: 'invalid_credentials' });
+    }
+    // Older scrypt hashes (or weaker argon2 settings) are upgraded now that we know the password.
+    if (needsRehash(driver.passwordHash)) {
+      await drivers.updateOne(
+        { _id: driver._id, passwordHash: driver.passwordHash },
+        { $set: { passwordHash: await hashPassword(req.body.password) } },
+      );
     }
     await startSession(req, res, driver);
   });
@@ -146,7 +162,8 @@ export function createAuth({ db, sendMail, appUrl }) {
   });
 
   router.post('/logout', async (req, res) => {
-    await sessions.deleteOne({ _id: sessionId(req) });
+    const _id = await sessionId(req);
+    if (_id) await sessions.deleteOne({ _id });
     res.clearCookie(cookieName, cookie);
     res.status(204).end();
   });
