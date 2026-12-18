@@ -3,6 +3,16 @@ AI for Business
 
 Slimme app voor taxichauffeurs: events op de kaart, A*-route naar een event en AI-voorspelling van drukke plaatsen.
 
+## Documentatie
+
+| Document | Voor wie | Inhoud |
+|---|---|---|
+| [README](README.md) (dit bestand) | Ontwikkelaars | Structuur, starten, aanmelden, iRail-endpoints |
+| [Runbook](docs/RUNBOOK.md) | Wie de omgeving draait | Configuratie (`.env`), opstarten, controleren, beheer, deployen, back-up, problemen oplossen |
+| [Gebruikershandleiding](docs/HANDLEIDING.md) | Chauffeurs | Account, kaart, slimme route, kalender, favorieten, instellingen |
+| [Databaseschema](database/SCHEMA.md) | Ontwikkelaars | Collecties, velden en indexen in MongoDB |
+| [Frontend](frontend/README.md) | Ontwikkelaars | Angular-app, pagina's en mappenstructuur |
+
 ## Structuur
 
 ```
@@ -16,7 +26,7 @@ database/   MongoDB init (validators + indexen) en SCHEMA.md
 Vereist: Docker Desktop.
 
 ```bash
-# Vul eerst .env in
+# Vul eerst .env in (sjabloon en uitleg: docs/RUNBOOK.md)
 docker compose up --build         # frontend, backend, mongo
 docker compose --profile tools up # + mongo-express (DB bekijken)
 ```
@@ -162,7 +172,7 @@ We werken momenteel enkel in **Antwerpen stad**:
 | `BE.NMBS.008824158` | Hoboken-Polder (district, optioneel) |
 
 Antwerpen-Dam, -Oost en -Haven laten we weg: daar komen (bijna) geen reizigerstreinen. Andere ids opzoeken: `GET /irail/stations`.
-Na een wijziging in `.env`: `docker compose up -d backend`.
+Na een wijziging in `.env`: `docker compose up -d ai`.
 
 ### Endpoints
 
@@ -247,12 +257,12 @@ eerste en laatste vensters onvolledig.
 ### Command line (ophalen en exporteren naar JSON)
 
 ```bash
-docker compose exec backend python -m app.irail collect --hours 3                  # 1 ophaalronde
-docker compose exec backend python -m app.irail export crowding --bucket 30 --out crowding.json
-docker compose exec backend python -m app.irail export movements --station BE.NMBS.008821006 --out centraal.json
-docker compose exec backend python -m app.irail export stations --out stations.json
-docker compose exec backend python -m app.irail export disturbances --out storingen.json
-docker compose exec backend python -m app.irail collect --dry-run --out test.json  # zonder database, test van de API
+docker compose exec ai python -m app.irail collect --hours 3                  # 1 ophaalronde
+docker compose exec ai python -m app.irail export crowding --bucket 30 --out crowding.json
+docker compose exec ai python -m app.irail export movements --station BE.NMBS.008821006 --out centraal.json
+docker compose exec ai python -m app.irail export stations --out stations.json
+docker compose exec ai python -m app.irail export disturbances --out storingen.json
+docker compose exec ai python -m app.irail collect --dry-run --out test.json  # zonder database, test van de API
 ```
 
 `export` kent ook `--from`, `--to` en `--station`, met dezelfde tijden als de API. Gebruik bij een min-teken
